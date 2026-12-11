@@ -183,7 +183,7 @@
                     android:textSize="8.5sp" />
             </LinearLayout>
 
-            <androidx.appcompat.widget.SwitchCompat
+            <Switch
                 android:id="@+id/swHeadshot"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content" />
@@ -236,7 +236,7 @@
                     android:textSize="8.5sp" />
             </LinearLayout>
 
-            <androidx.appcompat.widget.SwitchCompat
+            <Switch
                 android:id="@+id/swAntiBan"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content" />

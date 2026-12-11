@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import android.util.Log
+import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -21,9 +22,9 @@ import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.ImageButton
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.widget.SwitchCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import kotlinx.coroutines.CoroutineScope
@@ -148,7 +149,8 @@ class OverlayService : Service() {
         if (bubble != null || !Settings.canDrawOverlays(this)) return
 
         try {
-            val view = LayoutInflater.from(this).inflate(R.layout.overlay_bubble, null)
+            val themed = ContextThemeWrapper(this, R.style.Theme_FFPanel)
+            val view = LayoutInflater.from(themed).inflate(R.layout.overlay_bubble, null)
             val size = dp(64)
             val screen = screenSize()
             val params = WindowManager.LayoutParams(
@@ -193,12 +195,16 @@ class OverlayService : Service() {
             panel = null
             panelParams = null
             Log.e("FFPanel", "Panel open failed", t)
-            Toast.makeText(this, "Panel error: ${t.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+            val reason = generateSequence(t) { it.cause }.lastOrNull()
+                ?.let { "${it.javaClass.simpleName}: ${it.message}" }
+                ?: (t.message ?: "unknown")
+            Toast.makeText(this, "Panel error: ${reason.take(200)}", Toast.LENGTH_LONG).show()
         }
     }
 
     private fun openPanel() {
-        val view = LayoutInflater.from(this).inflate(R.layout.overlay_panel, null)
+        val themed = ContextThemeWrapper(this, R.style.Theme_FFPanel)
+        val view = LayoutInflater.from(themed).inflate(R.layout.overlay_panel, null)
         val width = dp(304)
         val screen = screenSize()
         val params = WindowManager.LayoutParams(
@@ -247,8 +253,8 @@ class OverlayService : Service() {
         val close = view.findViewById<ImageButton>(R.id.btnClose)
         val restore = view.findViewById<Button>(R.id.btnRestore)
         val exit = view.findViewById<Button>(R.id.btnExit)
-        val swHeadshot = view.findViewById<SwitchCompat>(R.id.swHeadshot)
-        val swAntiBan = view.findViewById<SwitchCompat>(R.id.swAntiBan)
+        val swHeadshot = view.findViewById<Switch>(R.id.swHeadshot)
+        val swAntiBan = view.findViewById<Switch>(R.id.swAntiBan)
 
         panelParams?.let { attachDrag(header, view, it) }
 
@@ -297,8 +303,8 @@ class OverlayService : Service() {
         val view = panel ?: return
         updatingUi = true
         try {
-            val swHeadshot = view.findViewById<SwitchCompat>(R.id.swHeadshot)
-            val swAntiBan = view.findViewById<SwitchCompat>(R.id.swAntiBan)
+            val swHeadshot = view.findViewById<Switch>(R.id.swHeadshot)
+            val swAntiBan = view.findViewById<Switch>(R.id.swAntiBan)
             val progress = view.findViewById<View>(R.id.panelProgress)
             val statusDot = view.findViewById<View>(R.id.panelStatusDot)
             val statusText = view.findViewById<TextView>(R.id.panelStatusText)
