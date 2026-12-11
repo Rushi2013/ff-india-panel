@@ -1,0 +1,437 @@
+package com.ffindia.panel
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.content.res.Configuration
+import android.graphics.PixelFormat
+import android.graphics.Point
+import android.os.Build
+import android.os.IBinder
+import android.provider.Settings
+import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowManager
+import android.widget.ImageButton
+import android.widget.TextView
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.materialswitch.MaterialSwitch
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.abs
+
+class OverlayService : Service() {
+
+    companion object {
+        @Volatile
+        var running: Boolean = false
+            private set
+
+        private const val CHANNEL_ID = "ff_panel_overlay"
+        private const val NOTIFICATION_ID = 4401
+        private const val TYPE = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private lateinit var windowManager: WindowManager
+
+    private var bubble: View? = null
+    private var bubbleParams: WindowManager.LayoutParams? = null
+    private var panel: View? = null
+    private var panelParams: WindowManager.LayoutParams? = null
+    private var updatingUi = false
+
+    override fun onCreate() {
+        super.onCreate()
+        running = true
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        createChannel()
+        startForegroundCompat()
+
+        Engine.startWatchdog(scope)
+        scope.launch {
+            Engine.state.collect { state -> render(state) }
+        }
+        scope.launch {
+            Engine.refreshProcess()
+        }
+        showBubble()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (bubble == null && panel == null) showBubble()
+        return START_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        scope.launch {
+            delay(280)
+            reposition()
+        }
+    }
+
+    override fun onDestroy() {
+        running = false
+        runBlocking {
+            withTimeoutOrNull(8_000) {
+                Engine.restoreAll("SERVICE STOP")
+            }
+        }
+        scope.cancel()
+        removeViews()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        super.onDestroy()
+    }
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                getString(R.string.notification_channel),
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Floating FF panel"
+                setShowBadge(false)
+            }
+            nm.createNotificationChannel(channel)
+        }
+    }
+
+    private fun startForegroundCompat() {
+        val pending = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(getString(R.string.notification_title))
+            .setContentText(getString(R.string.notification_text))
+            .setContentIntent(pending)
+            .setOngoing(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+
+        val type = if (Build.VERSION.SDK_INT >= 34) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        } else {
+            0
+        }
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
+    }
+
+    // ---------------------------------------------------------------- bubble
+
+    private fun showBubble() {
+        if (bubble != null || !Settings.canDrawOverlays(this)) return
+
+        val view = LayoutInflater.from(this).inflate(R.layout.overlay_bubble, null)
+        val size = dp(64)
+        val screen = screenSize()
+        val params = WindowManager.LayoutParams(
+            size,
+            size,
+            TYPE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = (screen.x - size - dp(14)).coerceAtLeast(0)
+            y = (screen.y / 2)
+        }
+
+        attachDrag(view, params) { showPanel() }
+        view.alpha = 0f
+        view.scaleX = 0.8f
+        view.scaleY = 0.8f
+
+        try {
+            windowManager.addView(view, params)
+            bubble = view
+            bubbleParams = params
+            view.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(160).start()
+            render(Engine.state.value)
+        } catch (_: Throwable) {
+            bubble = null
+            bubbleParams = null
+        }
+    }
+
+    // ----------------------------------------------------------------- panel
+
+    private fun showPanel() {
+        if (panel != null) return
+        if (!Settings.canDrawOverlays(this)) return
+
+        val view = LayoutInflater.from(this).inflate(R.layout.overlay_panel, null)
+        val width = dp(304)
+        val screen = screenSize()
+        val params = WindowManager.LayoutParams(
+            width,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            TYPE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = ((screen.x - width) / 2).coerceAtLeast(0)
+            y = dp(64)
+        }
+
+        panelParams = params
+        bindPanel(view)
+
+        view.alpha = 0f
+        view.scaleX = 0.96f
+        view.scaleY = 0.96f
+        try {
+            windowManager.addView(view, params)
+            panel = view
+
+            view.post {
+                val p = panelParams ?: return@post
+                val h = if (view.height > 0) view.height else dp(420)
+                p.y = ((screenSize().y - h) / 2).coerceAtLeast(dp(10))
+                clamp(view, p)
+                runCatching { windowManager.updateViewLayout(view, p) }
+                render(Engine.state.value)
+            }
+
+            view.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(170).start()
+
+            bubble?.let { runCatching { windowManager.removeView(it) } }
+            bubble = null
+            bubbleParams = null
+        } catch (_: Throwable) {
+            panel = null
+            panelParams = null
+        }
+    }
+
+    private fun bindPanel(view: View) {
+        val header = view.findViewById<View>(R.id.panelHeader)
+        val close = view.findViewById<ImageButton>(R.id.btnClose)
+        val restore = view.findViewById<MaterialButton>(R.id.btnRestore)
+        val exit = view.findViewById<MaterialButton>(R.id.btnExit)
+        val swHeadshot = view.findViewById<MaterialSwitch>(R.id.swHeadshot)
+        val swAntiBan = view.findViewById<MaterialSwitch>(R.id.swAntiBan)
+
+        panelParams?.let { attachDrag(header, it) }
+
+        close.setOnClickListener { hidePanel() }
+
+        restore.setOnClickListener {
+            scope.launch { Engine.restoreAll("MANUAL RESTORE") }
+        }
+
+        exit.setOnClickListener {
+            scope.launch {
+                Engine.restoreAll("PANEL EXIT")
+                stopSelf()
+            }
+        }
+
+        swHeadshot.setOnCheckedChangeListener { _, checked ->
+            if (!updatingUi) {
+                scope.launch { Engine.setHeadshot(checked) }
+            }
+        }
+
+        swAntiBan.setOnCheckedChangeListener { _, checked ->
+            if (!updatingUi) {
+                scope.launch { Engine.setAntiBan(checked) }
+            }
+        }
+    }
+
+    private fun hidePanel() {
+        panel?.let { runCatching { windowManager.removeView(it) } }
+        panel = null
+        panelParams = null
+        showBubble()
+    }
+
+    private fun render(state: EngineState) {
+        bubble?.findViewById<View>(R.id.bubbleDot)?.setBackgroundResource(
+            when {
+                state.busy -> R.drawable.bg_dot_warn
+                state.patches > 0 -> R.drawable.bg_dot_on
+                else -> R.drawable.bg_dot_off
+            }
+        )
+
+        val view = panel ?: return
+        updatingUi = true
+        try {
+            val swHeadshot = view.findViewById<MaterialSwitch>(R.id.swHeadshot)
+            val swAntiBan = view.findViewById<MaterialSwitch>(R.id.swAntiBan)
+            val progress = view.findViewById<View>(R.id.panelProgress)
+            val statusDot = view.findViewById<View>(R.id.panelStatusDot)
+            val statusText = view.findViewById<TextView>(R.id.panelStatusText)
+            val pidText = view.findViewById<TextView>(R.id.panelPid)
+            val logText = view.findViewById<TextView>(R.id.panelLog)
+            val restore = view.findViewById<MaterialButton>(R.id.btnRestore)
+            val exit = view.findViewById<MaterialButton>(R.id.btnExit)
+
+            swHeadshot.isChecked = state.headshot
+            swAntiBan.isChecked = state.antiBan
+            swHeadshot.isEnabled = !state.busy
+            swAntiBan.isEnabled = !state.busy
+
+            if (state.busy && state.progress >= 0) {
+                progress.visibility = View.VISIBLE
+                (progress as? android.widget.ProgressBar)?.progress = state.progress
+            } else {
+                progress.visibility = View.GONE
+            }
+
+            statusDot.setBackgroundResource(
+                when {
+                    state.busy -> R.drawable.bg_dot_warn
+                    state.headshot || state.antiBan -> R.drawable.bg_dot_on
+                    else -> R.drawable.bg_dot_off
+                }
+            )
+            statusText.text = when {
+                state.busy -> "WORKING"
+                state.headshot || state.antiBan -> "PATCHED"
+                else -> "READY"
+            }
+            pidText.text = "PID ${if (state.pid > 0) state.pid else "--"}  •  ${state.patches} PATCHES"
+            logText.text = state.message
+
+            restore.isEnabled = state.patches > 0 && !state.busy
+            exit.isEnabled = !state.busy
+        } finally {
+            updatingUi = false
+        }
+    }
+
+    // ------------------------------------------------------------------ drag
+
+    private fun attachDrag(
+        view: View,
+        params: WindowManager.LayoutParams,
+        onTap: (() -> Unit)? = null
+    ) {
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
+        var downX = 0f
+        var downY = 0f
+        var startX = 0
+        var startY = 0
+        var moved = false
+
+        view.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.rawX
+                    downY = event.rawY
+                    startX = params.x
+                    startY = params.y
+                    moved = false
+                    view.isPressed = true
+                    true
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - downX).toInt()
+                    val dy = (event.rawY - downY).toInt()
+                    if (abs(dx) > slop || abs(dy) > slop) moved = true
+                    if (moved) {
+                        params.x = startX + dx
+                        params.y = startY + dy
+                        clamp(view, params)
+                        runCatching { windowManager.updateViewLayout(view, params) }
+                    }
+                    true
+                }
+
+                MotionEvent.ACTION_UP -> {
+                    view.isPressed = false
+                    if (!moved) onTap?.invoke()
+                    true
+                }
+
+                MotionEvent.ACTION_CANCEL -> {
+                    view.isPressed = false
+                    true
+                }
+
+                else -> false
+            }
+        }
+    }
+
+    private fun clamp(view: View, params: WindowManager.LayoutParams) {
+        val screen = screenSize()
+        val width = if (view.width > 0) view.width else dp(64)
+        val height = if (view.height > 0) view.height else dp(64)
+        params.x = params.x.coerceIn(0, maxOf(0, screen.x - width))
+        params.y = params.y.coerceIn(0, maxOf(0, screen.y - height))
+    }
+
+    private fun reposition() {
+        val screen = screenSize()
+        bubble?.let { view ->
+            bubbleParams?.let { params ->
+                params.x = params.x.coerceIn(0, maxOf(0, screen.x - view.width))
+                params.y = params.y.coerceIn(0, maxOf(0, screen.y - view.height))
+                runCatching { windowManager.updateViewLayout(view, params) }
+            }
+        }
+        panel?.let { view ->
+            panelParams?.let { params ->
+                params.x = ((screen.x - view.width) / 2).coerceAtLeast(0)
+                params.y = ((screen.y - view.height) / 2).coerceAtLeast(0)
+                runCatching { windowManager.updateViewLayout(view, params) }
+            }
+        }
+    }
+
+    private fun removeViews() {
+        panel?.let { runCatching { windowManager.removeView(it) } }
+        panel = null
+        panelParams = null
+        bubble?.let { runCatching { windowManager.removeView(it) } }
+        bubble = null
+        bubbleParams = null
+    }
+
+    private fun screenSize(): Point {
+        return if (Build.VERSION.SDK_INT >= 30) {
+            val bounds = windowManager.currentWindowMetrics.bounds
+            Point(bounds.width(), bounds.height())
+        } else {
+            val point = Point()
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.getRealSize(point)
+            point
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+}

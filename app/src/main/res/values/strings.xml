@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FF India Panel</string>
+    <string name="notification_channel">FF Panel Service</string>
+    <string name="notification_title">FF India Panel</string>
+    <string name="notification_text">Floating memory panel is active</string>
+    <string name="overlay_permission">Display over other apps</string>
+</resources>
