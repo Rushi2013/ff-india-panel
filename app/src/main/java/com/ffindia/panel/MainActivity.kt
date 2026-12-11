@@ -97,11 +97,11 @@ class MainActivity : AppCompatActivity() {
             gameInstalled = installed
             refreshing = false
 
-            binding.statusRoot.text = if (root) "GRANTED" else "NOT ROOTED"
+            binding.statusRoot.text = if (root) "GRANTED" else "ROOTLESS MODE"
             binding.statusRoot.setTextColor(
                 ContextCompat.getColor(
                     this@MainActivity,
-                    if (root) R.color.accent else R.color.danger
+                    if (root) R.color.accent else R.color.warning
                 )
             )
             binding.dotRoot.setBackgroundResource(
@@ -122,7 +122,7 @@ class MainActivity : AppCompatActivity() {
 
             updateGameRow()
 
-            binding.btnStart.isEnabled = root
+            binding.btnStart.isEnabled = true
             binding.btnStart.text =
                 if (OverlayService.running) "PANEL RUNNING • OPEN FREE FIRE" else "START FLOATING PANEL"
             binding.btnStop.isEnabled = OverlayService.running
@@ -152,16 +152,32 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun isGameInstalled(): Boolean = try {
-        packageManager.getPackageInfo("com.dts.freefireth", 0)
-        true
-    } catch (_: Throwable) {
-        try {
-            packageManager.getPackageInfo("com.dts.freefiremax", 0)
-            true
-        } catch (_: Throwable) {
-            false
+    private fun isGameInstalled(): Boolean =
+        Root.GAME_PACKAGES.any { pkg ->
+            try {
+                packageManager.getPackageInfo(pkg, 0)
+                true
+            } catch (_: Throwable) {
+                false
+            }
         }
+
+    private fun launchGame(): Boolean {
+        for (pkg in Root.GAME_PACKAGES) {
+            val intent = try {
+                packageManager.getLaunchIntentForPackage(pkg)
+            } catch (_: Throwable) {
+                null
+            } ?: continue
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            return try {
+                startActivity(intent)
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
+        return false
     }
 
     private fun openOverlaySettings() {
@@ -177,10 +193,6 @@ class MainActivity : AppCompatActivity() {
             openOverlaySettings()
             return
         }
-        if (!rootOk) {
-            Toast.makeText(this, "Root required. Grant root access to this app in Magisk.", Toast.LENGTH_LONG).show()
-            return
-        }
         if (!gameInstalled) {
             Toast.makeText(this, "Free Fire India is not installed.", Toast.LENGTH_LONG).show()
             return
@@ -189,9 +201,22 @@ class MainActivity : AppCompatActivity() {
         val intent = Intent(this, OverlayService::class.java)
         ContextCompat.startForegroundService(this, intent)
         binding.btnStart.postDelayed({
-            Toast.makeText(this, "Panel started. Open Free Fire India, then tap the FF bubble.", Toast.LENGTH_LONG).show()
-            moveTaskToBack(true)
-        }, 350)
+            val launched = launchGame()
+            if (launched) {
+                Toast.makeText(
+                    this,
+                    "Panel started. Free Fire India is opening — tap the FF bubble.",
+                    Toast.LENGTH_LONG
+                ).show()
+                moveTaskToBack(true)
+            } else {
+                Toast.makeText(
+                    this,
+                    "Panel started, but the game could not launch. Open Free Fire India manually.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }, 450)
     }
 
     private fun restoreMemory() {

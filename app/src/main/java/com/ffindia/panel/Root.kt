@@ -15,9 +15,18 @@ object Root {
     private const val TAG = "FFPanel"
 
     val GAME_PACKAGES = listOf(
+        "com.garena.game.ffi",
         "com.dts.freefireth",
         "com.dts.freefiremax"
     )
+
+    private val rootCache = lazy(LazyThreadSafetyMode.SYNCHRONIZED) { isRooted() }
+
+    fun hasRoot(): Boolean = try {
+        rootCache.value
+    } catch (_: Throwable) {
+        false
+    }
 
     data class Result(val code: Int, val out: ByteArray, val err: String) {
         val text: String get() = out.toString(Charsets.UTF_8)

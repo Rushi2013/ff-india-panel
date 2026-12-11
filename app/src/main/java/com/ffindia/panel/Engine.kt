@@ -19,6 +19,7 @@ data class EngineState(
     val busy: Boolean = false,
     val headshot: Boolean = false,
     val antiBan: Boolean = false,
+    val rooted: Boolean = false,
     val pid: Int = -1,
     val patches: Int = 0,
     val progress: Int = -1,
@@ -58,6 +59,18 @@ object Engine {
         if (_state.value.busy) return@withContext false
         mutex.withLock {
             if (on && _state.value.headshot) return@withLock true
+            if (!Root.hasRoot()) {
+                _state.update {
+                    it.copy(
+                        busy = false,
+                        headshot = false,
+                        rooted = false,
+                        progress = -1,
+                        message = "ROOT REQUIRED\nHeadshot patch needs root. Panel + game launch work without root."
+                    )
+                }
+                return@withLock false
+            }
             _state.update {
                 it.copy(
                     busy = true,
@@ -207,6 +220,18 @@ object Engine {
         if (_state.value.busy) return@withContext false
         mutex.withLock {
             if (on && _state.value.antiBan) return@withLock true
+            if (!Root.hasRoot()) {
+                _state.update {
+                    it.copy(
+                        busy = false,
+                        antiBan = false,
+                        rooted = false,
+                        progress = -1,
+                        message = "ROOT REQUIRED\nAnti-ban patch needs root."
+                    )
+                }
+                return@withLock false
+            }
             _state.update {
                 it.copy(
                     busy = true,
@@ -340,9 +365,15 @@ object Engine {
 
     suspend fun refreshProcess() = withContext(Dispatchers.IO) {
         if (_state.value.busy) return@withContext
+        val rooted = Root.hasRoot()
         val pid = Root.findGamePid() ?: -1
         val old = _state.value.pid
-        if (pid == old) return@withContext
+        if (pid == old) {
+            if (rooted != _state.value.rooted) {
+                _state.update { it.copy(rooted = rooted) }
+            }
+            return@withContext
+        }
 
         if (old != -1) {
             patches.clear()
@@ -351,6 +382,7 @@ object Engine {
             _state.update {
                 it.copy(
                     pid = pid,
+                    rooted = rooted,
                     headshot = false,
                     antiBan = false,
                     patches = 0,
@@ -363,6 +395,7 @@ object Engine {
             _state.update {
                 it.copy(
                     pid = pid,
+                    rooted = rooted,
                     message = if (pid == -1) "OPEN FREE FIRE INDIA" else "GAME FOUND • READY"
                 )
             }

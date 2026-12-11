@@ -299,8 +299,8 @@ class OverlayService : Service() {
 
             swHeadshot.isChecked = state.headshot
             swAntiBan.isChecked = state.antiBan
-            swHeadshot.isEnabled = !state.busy
-            swAntiBan.isEnabled = !state.busy
+            swHeadshot.isEnabled = state.rooted && !state.busy
+            swAntiBan.isEnabled = state.rooted && !state.busy
 
             if (state.busy && state.progress >= 0) {
                 progress.visibility = View.VISIBLE
@@ -319,10 +319,15 @@ class OverlayService : Service() {
             statusText.text = when {
                 state.busy -> "WORKING"
                 state.headshot || state.antiBan -> "PATCHED"
+                !state.rooted -> "ROOTLESS"
                 else -> "READY"
             }
             pidText.text = "PID ${if (state.pid > 0) state.pid else "--"}  •  ${state.patches} PATCHES"
-            logText.text = state.message
+            logText.text = if (!state.rooted && state.patches == 0) {
+                "OVERLAY READY\nMemory patch needs root. Panel + game launch work without root."
+            } else {
+                state.message
+            }
 
             restore.isEnabled = state.patches > 0 && !state.busy
             exit.isEnabled = !state.busy
