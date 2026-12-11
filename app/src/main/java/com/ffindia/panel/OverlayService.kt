@@ -12,18 +12,20 @@ import android.graphics.Point
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
+import android.util.Log
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.widget.Button
 import android.widget.ImageButton
 import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.widget.SwitchCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.materialswitch.MaterialSwitch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -74,7 +76,7 @@ class OverlayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (bubble == null && panel == null) showBubble()
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -145,37 +147,38 @@ class OverlayService : Service() {
     private fun showBubble() {
         if (bubble != null || !Settings.canDrawOverlays(this)) return
 
-        val view = LayoutInflater.from(this).inflate(R.layout.overlay_bubble, null)
-        val size = dp(64)
-        val screen = screenSize()
-        val params = WindowManager.LayoutParams(
-            size,
-            size,
-            TYPE,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = (screen.x - size - dp(14)).coerceAtLeast(0)
-            y = (screen.y / 2)
-        }
-
-        attachDrag(view, params) { showPanel() }
-        view.alpha = 0f
-        view.scaleX = 0.8f
-        view.scaleY = 0.8f
-
         try {
+            val view = LayoutInflater.from(this).inflate(R.layout.overlay_bubble, null)
+            val size = dp(64)
+            val screen = screenSize()
+            val params = WindowManager.LayoutParams(
+                size,
+                size,
+                TYPE,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                x = (screen.x - size - dp(14)).coerceAtLeast(0)
+                y = (screen.y / 2)
+            }
+
+            attachDrag(view, view, params) { showPanel() }
+            view.alpha = 0f
+            view.scaleX = 0.8f
+            view.scaleY = 0.8f
+
             windowManager.addView(view, params)
             bubble = view
             bubbleParams = params
             view.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(160).start()
             render(Engine.state.value)
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
             bubble = null
             bubbleParams = null
+            Log.e("FFPanel", "Bubble failed", t)
         }
     }
 
@@ -184,7 +187,17 @@ class OverlayService : Service() {
     private fun showPanel() {
         if (panel != null) return
         if (!Settings.canDrawOverlays(this)) return
+        try {
+            openPanel()
+        } catch (t: Throwable) {
+            panel = null
+            panelParams = null
+            Log.e("FFPanel", "Panel open failed", t)
+            Toast.makeText(this, "Panel error: ${t.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+        }
+    }
 
+    private fun openPanel() {
         val view = LayoutInflater.from(this).inflate(R.layout.overlay_panel, null)
         val width = dp(304)
         val screen = screenSize()
@@ -208,39 +221,36 @@ class OverlayService : Service() {
         view.alpha = 0f
         view.scaleX = 0.96f
         view.scaleY = 0.96f
-        try {
-            windowManager.addView(view, params)
-            panel = view
+        windowManager.addView(view, params)
+        panel = view
 
-            view.post {
+        view.post {
+            runCatching {
                 val p = panelParams ?: return@post
                 val h = if (view.height > 0) view.height else dp(420)
                 p.y = ((screenSize().y - h) / 2).coerceAtLeast(dp(10))
                 clamp(view, p)
-                runCatching { windowManager.updateViewLayout(view, p) }
+                windowManager.updateViewLayout(view, p)
                 render(Engine.state.value)
             }
-
-            view.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(170).start()
-
-            bubble?.let { runCatching { windowManager.removeView(it) } }
-            bubble = null
-            bubbleParams = null
-        } catch (_: Throwable) {
-            panel = null
-            panelParams = null
         }
+
+        view.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(170).start()
+
+        bubble?.let { runCatching { windowManager.removeView(it) } }
+        bubble = null
+        bubbleParams = null
     }
 
     private fun bindPanel(view: View) {
         val header = view.findViewById<View>(R.id.panelHeader)
         val close = view.findViewById<ImageButton>(R.id.btnClose)
-        val restore = view.findViewById<MaterialButton>(R.id.btnRestore)
-        val exit = view.findViewById<MaterialButton>(R.id.btnExit)
-        val swHeadshot = view.findViewById<MaterialSwitch>(R.id.swHeadshot)
-        val swAntiBan = view.findViewById<MaterialSwitch>(R.id.swAntiBan)
+        val restore = view.findViewById<Button>(R.id.btnRestore)
+        val exit = view.findViewById<Button>(R.id.btnExit)
+        val swHeadshot = view.findViewById<SwitchCompat>(R.id.swHeadshot)
+        val swAntiBan = view.findViewById<SwitchCompat>(R.id.swAntiBan)
 
-        panelParams?.let { attachDrag(header, it) }
+        panelParams?.let { attachDrag(header, view, it) }
 
         close.setOnClickListener { hidePanel() }
 
@@ -287,15 +297,15 @@ class OverlayService : Service() {
         val view = panel ?: return
         updatingUi = true
         try {
-            val swHeadshot = view.findViewById<MaterialSwitch>(R.id.swHeadshot)
-            val swAntiBan = view.findViewById<MaterialSwitch>(R.id.swAntiBan)
+            val swHeadshot = view.findViewById<SwitchCompat>(R.id.swHeadshot)
+            val swAntiBan = view.findViewById<SwitchCompat>(R.id.swAntiBan)
             val progress = view.findViewById<View>(R.id.panelProgress)
             val statusDot = view.findViewById<View>(R.id.panelStatusDot)
             val statusText = view.findViewById<TextView>(R.id.panelStatusText)
             val pidText = view.findViewById<TextView>(R.id.panelPid)
             val logText = view.findViewById<TextView>(R.id.panelLog)
-            val restore = view.findViewById<MaterialButton>(R.id.btnRestore)
-            val exit = view.findViewById<MaterialButton>(R.id.btnExit)
+            val restore = view.findViewById<Button>(R.id.btnRestore)
+            val exit = view.findViewById<Button>(R.id.btnExit)
 
             swHeadshot.isChecked = state.headshot
             swAntiBan.isChecked = state.antiBan
@@ -331,6 +341,8 @@ class OverlayService : Service() {
 
             restore.isEnabled = state.patches > 0 && !state.busy
             exit.isEnabled = !state.busy
+        } catch (t: Throwable) {
+            Log.w("FFPanel", "render failed", t)
         } finally {
             updatingUi = false
         }
@@ -339,7 +351,8 @@ class OverlayService : Service() {
     // ------------------------------------------------------------------ drag
 
     private fun attachDrag(
-        view: View,
+        touchView: View,
+        moveView: View,
         params: WindowManager.LayoutParams,
         onTap: (() -> Unit)? = null
     ) {
@@ -350,7 +363,7 @@ class OverlayService : Service() {
         var startY = 0
         var moved = false
 
-        view.setOnTouchListener { _, event ->
+        touchView.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.rawX
@@ -358,7 +371,7 @@ class OverlayService : Service() {
                     startX = params.x
                     startY = params.y
                     moved = false
-                    view.isPressed = true
+                    touchView.isPressed = true
                     true
                 }
 
@@ -369,20 +382,20 @@ class OverlayService : Service() {
                     if (moved) {
                         params.x = startX + dx
                         params.y = startY + dy
-                        clamp(view, params)
-                        runCatching { windowManager.updateViewLayout(view, params) }
+                        clamp(moveView, params)
+                        runCatching { windowManager.updateViewLayout(moveView, params) }
                     }
                     true
                 }
 
                 MotionEvent.ACTION_UP -> {
-                    view.isPressed = false
+                    touchView.isPressed = false
                     if (!moved) onTap?.invoke()
                     true
                 }
 
                 MotionEvent.ACTION_CANCEL -> {
-                    view.isPressed = false
+                    touchView.isPressed = false
                     true
                 }
 
