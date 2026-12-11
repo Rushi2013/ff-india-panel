@@ -13,7 +13,7 @@ object MemoryScanner {
      * Scans [regions] once for every pattern. A single memory read is checked against all
      * patterns, which matters when a 900 MB heap is being searched on a phone.
      */
-    fun scan(
+    suspend fun scan(
         pid: Int,
         patterns: List<AobPattern>,
         regions: List<Root.MapRegion>,

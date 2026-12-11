@@ -129,7 +129,8 @@ object Engine {
                         }
                         if (!seen.add(headAddress)) continue
 
-                        val hipValue = Root.readU32(pid, hipAddress) ?: run {
+                        val hipValue = Root.readU32(pid, hipAddress)
+                        if (hipValue == null) {
                             skipped++
                             continue
                         }
