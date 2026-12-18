@@ -242,6 +242,116 @@
                 android:layout_height="wrap_content" />
         </LinearLayout>
 
+        <LinearLayout
+            android:id="@+id/rowCrosshair"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_row"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingTop="11dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="11dp">
+
+            <ImageView
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:background="@drawable/bg_logo"
+                android:contentDescription="@null"
+                android:padding="5dp"
+                android:src="@drawable/ic_crosshair" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-black"
+                    android:letterSpacing="0.04"
+                    android:text="CROSSHAIR OVERLAY"
+                    android:textColor="@color/text"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="Center aim dot • works without root"
+                    android:textColor="@color/muted"
+                    android:textSize="8.5sp" />
+            </LinearLayout>
+
+            <Switch
+                android:id="@+id/swCrosshair"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/rowEsp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_row"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingTop="11dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="11dp">
+
+            <ImageView
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:background="@drawable/bg_logo"
+                android:contentDescription="@null"
+                android:padding="5dp"
+                android:src="@drawable/ic_shield" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-black"
+                    android:letterSpacing="0.04"
+                    android:text="ENEMY ESP • BOX • LINE • HEALTH"
+                    android:textColor="@color/text"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="Needs root memory read (no-root impossible)"
+                    android:textColor="@color/muted"
+                    android:textSize="8.5sp" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:text="ROOT"
+                android:textColor="@color/accent"
+                android:textSize="9sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
         <TextView
             android:id="@+id/panelLog"
             android:layout_width="match_parent"
@@ -269,33 +379,51 @@
                 android:layout_weight="1"
                 android:background="@drawable/bg_btn"
                 android:fontFamily="monospace"
-                android:letterSpacing="0.08"
+                android:letterSpacing="0.05"
                 android:minHeight="0dp"
                 android:minWidth="0dp"
-                android:paddingStart="8dp"
-                android:paddingEnd="8dp"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
                 android:text="RESTORE"
                 android:textAllCaps="false"
                 android:textColor="@color/text"
-                android:textSize="9sp" />
+                android:textSize="8.5sp" />
+
+            <Button
+                android:id="@+id/btnReset"
+                android:layout_width="0dp"
+                android:layout_height="42dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_btn"
+                android:fontFamily="monospace"
+                android:letterSpacing="0.05"
+                android:minHeight="0dp"
+                android:minWidth="0dp"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
+                android:text="RESET GUEST"
+                android:textAllCaps="false"
+                android:textColor="@color/accent"
+                android:textSize="8.5sp" />
 
             <Button
                 android:id="@+id/btnExit"
                 android:layout_width="0dp"
                 android:layout_height="42dp"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="6dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_btn_danger"
                 android:fontFamily="monospace"
-                android:letterSpacing="0.08"
+                android:letterSpacing="0.05"
                 android:minHeight="0dp"
                 android:minWidth="0dp"
-                android:paddingStart="8dp"
-                android:paddingEnd="8dp"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
                 android:text="EXIT"
                 android:textAllCaps="false"
                 android:textColor="@color/danger"
-                android:textSize="9sp" />
+                android:textSize="8.5sp" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

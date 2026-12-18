@@ -9,6 +9,7 @@ import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.graphics.Point
+import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
@@ -22,6 +23,7 @@ import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
@@ -56,6 +58,7 @@ class OverlayService : Service() {
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var panel: View? = null
     private var panelParams: WindowManager.LayoutParams? = null
+    private var crosshairView: View? = null
     private var updatingUi = false
 
     override fun onCreate() {
@@ -252,9 +255,11 @@ class OverlayService : Service() {
         val header = view.findViewById<View>(R.id.panelHeader)
         val close = view.findViewById<ImageButton>(R.id.btnClose)
         val restore = view.findViewById<Button>(R.id.btnRestore)
+        val reset = view.findViewById<Button>(R.id.btnReset)
         val exit = view.findViewById<Button>(R.id.btnExit)
         val swHeadshot = view.findViewById<Switch>(R.id.swHeadshot)
         val swAntiBan = view.findViewById<Switch>(R.id.swAntiBan)
+        val swCrosshair = view.findViewById<Switch>(R.id.swCrosshair)
 
         panelParams?.let { attachDrag(header, view, it) }
 
@@ -263,6 +268,8 @@ class OverlayService : Service() {
         restore.setOnClickListener {
             scope.launch { Engine.restoreAll("MANUAL RESTORE") }
         }
+
+        reset.setOnClickListener { openGuestReset() }
 
         exit.setOnClickListener {
             scope.launch {
@@ -282,6 +289,34 @@ class OverlayService : Service() {
                 scope.launch { Engine.setAntiBan(checked) }
             }
         }
+
+        swCrosshair.setOnCheckedChangeListener { _, checked ->
+            if (!updatingUi) {
+                Engine.setCrosshair(checked)
+            }
+        }
+    }
+
+    private fun openGuestReset() {
+        val pkg = Root.GAME_PACKAGES.firstOrNull { pkg ->
+            try {
+                packageManager.getPackageInfo(pkg, 0)
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        } ?: Root.GAME_PACKAGES.first()
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:$pkg")
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            startActivity(intent)
+            Engine.note("RESET GUEST\nGame Info → Storage → Clear Data, then reopen game.")
+            Toast.makeText(this, "Storage → Clear Data to reset guest", Toast.LENGTH_LONG).show()
+        } catch (_: Throwable) {
+            Engine.note("RESET GUEST FAILED\nOpen Settings → Apps → Free Fire India.")
+        }
     }
 
     private fun hidePanel() {
@@ -292,10 +327,11 @@ class OverlayService : Service() {
     }
 
     private fun render(state: EngineState) {
+        renderCrosshair(state.crosshair)
         bubble?.findViewById<View>(R.id.bubbleDot)?.setBackgroundResource(
             when {
                 state.busy -> R.drawable.bg_dot_warn
-                state.patches > 0 -> R.drawable.bg_dot_on
+                state.patches > 0 || state.crosshair -> R.drawable.bg_dot_on
                 else -> R.drawable.bg_dot_off
             }
         )
@@ -305,18 +341,22 @@ class OverlayService : Service() {
         try {
             val swHeadshot = view.findViewById<Switch>(R.id.swHeadshot)
             val swAntiBan = view.findViewById<Switch>(R.id.swAntiBan)
+            val swCrosshair = view.findViewById<Switch>(R.id.swCrosshair)
             val progress = view.findViewById<View>(R.id.panelProgress)
             val statusDot = view.findViewById<View>(R.id.panelStatusDot)
             val statusText = view.findViewById<TextView>(R.id.panelStatusText)
             val pidText = view.findViewById<TextView>(R.id.panelPid)
             val logText = view.findViewById<TextView>(R.id.panelLog)
             val restore = view.findViewById<Button>(R.id.btnRestore)
+            val reset = view.findViewById<Button>(R.id.btnReset)
             val exit = view.findViewById<Button>(R.id.btnExit)
 
             swHeadshot.isChecked = state.headshot
             swAntiBan.isChecked = state.antiBan
-            swHeadshot.isEnabled = state.rooted && !state.busy
-            swAntiBan.isEnabled = state.rooted && !state.busy
+            swCrosshair.isChecked = state.crosshair
+            swHeadshot.isEnabled = !state.busy
+            swAntiBan.isEnabled = !state.busy
+            swCrosshair.isEnabled = !state.busy
 
             if (state.busy && state.progress >= 0) {
                 progress.visibility = View.VISIBLE
@@ -339,18 +379,46 @@ class OverlayService : Service() {
                 else -> "READY"
             }
             pidText.text = "PID ${if (state.pid > 0) state.pid else "--"}  •  ${state.patches} PATCHES"
-            logText.text = if (!state.rooted && state.patches == 0) {
-                "OVERLAY READY\nMemory patch needs root. Panel + game launch work without root."
-            } else {
-                state.message
-            }
+            logText.text = state.message
 
             restore.isEnabled = state.patches > 0 && !state.busy
+            reset.isEnabled = !state.busy
             exit.isEnabled = !state.busy
         } catch (t: Throwable) {
             Log.w("FFPanel", "render failed", t)
         } finally {
             updatingUi = false
+        }
+    }
+
+    private fun renderCrosshair(on: Boolean) {
+        try {
+            if (on) {
+                if (crosshairView != null || !Settings.canDrawOverlays(this)) return
+                val size = dp(52)
+                val view = ImageView(this)
+                view.setImageResource(R.drawable.ic_crosshair)
+                view.scaleType = ImageView.ScaleType.FIT_CENTER
+                val params = WindowManager.LayoutParams(
+                    size,
+                    size,
+                    TYPE,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    PixelFormat.TRANSLUCENT
+                ).apply {
+                    gravity = Gravity.CENTER
+                }
+                windowManager.addView(view, params)
+                crosshairView = view
+            } else {
+                crosshairView?.let { runCatching { windowManager.removeView(it) } }
+                crosshairView = null
+            }
+        } catch (t: Throwable) {
+            crosshairView = null
+            Log.w("FFPanel", "Crosshair failed", t)
         }
     }
 
@@ -443,6 +511,8 @@ class OverlayService : Service() {
         bubble?.let { runCatching { windowManager.removeView(it) } }
         bubble = null
         bubbleParams = null
+        crosshairView?.let { runCatching { windowManager.removeView(it) } }
+        crosshairView = null
     }
 
     private fun screenSize(): Point {

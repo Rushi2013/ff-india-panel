@@ -19,6 +19,7 @@ data class EngineState(
     val busy: Boolean = false,
     val headshot: Boolean = false,
     val antiBan: Boolean = false,
+    val crosshair: Boolean = false,
     val rooted: Boolean = false,
     val pid: Int = -1,
     val patches: Int = 0,
@@ -53,6 +54,20 @@ object Engine {
     fun init(context: Context) {
         Config.load(context.applicationContext)
         _state.update { it.copy(message = "AOB ENGINE READY") }
+    }
+
+    fun setCrosshair(on: Boolean) {
+        _state.update {
+            it.copy(
+                crosshair = on,
+                message = if (on) "CROSSHAIR ON • Works without root"
+                else "CROSSHAIR OFF • Works without root"
+            )
+        }
+    }
+
+    fun note(text: String) {
+        _state.update { it.copy(message = text) }
     }
 
     suspend fun setHeadshot(on: Boolean): Boolean = withContext(Dispatchers.IO) {
@@ -387,8 +402,12 @@ object Engine {
                     antiBan = false,
                     patches = 0,
                     progress = -1,
-                    message = if (pid == -1) "GAME CLOSED • PATCHES CLEARED"
-                    else "GAME RESTARTED • RE-ENABLE"
+                    message = when {
+                        !rooted && pid == -1 -> "ROOTLESS MODE\nOpen Free Fire. Memory patch needs root."
+                        !rooted -> "ROOTLESS MODE • GAME FOUND\nCrosshair works. Headshot/anti-ban need root."
+                        pid == -1 -> "GAME CLOSED • PATCHES CLEARED"
+                        else -> "GAME RESTARTED • RE-ENABLE"
+                    }
                 )
             }
         } else {
@@ -396,7 +415,12 @@ object Engine {
                 it.copy(
                     pid = pid,
                     rooted = rooted,
-                    message = if (pid == -1) "OPEN FREE FIRE INDIA" else "GAME FOUND • READY"
+                    message = when {
+                        !rooted && pid == -1 -> "ROOTLESS MODE\nOpen Free Fire. Memory patch needs root."
+                        !rooted -> "ROOTLESS MODE • GAME FOUND\nCrosshair works. Headshot/anti-ban need root."
+                        pid == -1 -> "OPEN FREE FIRE INDIA"
+                        else -> "GAME FOUND • READY"
+                    }
                 )
             }
         }
