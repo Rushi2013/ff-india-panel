@@ -31,9 +31,11 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -59,6 +61,9 @@ class OverlayService : Service() {
     private var panel: View? = null
     private var panelParams: WindowManager.LayoutParams? = null
     private var crosshairView: View? = null
+    private var fireTargetView: View? = null
+    private var fireTargetParams: WindowManager.LayoutParams? = null
+    private var autoFireJob: Job? = null
     private var updatingUi = false
 
     override fun onCreate() {
@@ -208,11 +213,14 @@ class OverlayService : Service() {
     private fun openPanel() {
         val themed = ContextThemeWrapper(this, R.style.Theme_FFPanel)
         val view = LayoutInflater.from(themed).inflate(R.layout.overlay_panel, null)
-        val width = dp(304)
+        val width = dp(312)
         val screen = screenSize()
+        val maxH = (screen.y - dp(24)).coerceAtLeast(dp(200))
+        val minH = dp(300).coerceAtMost(maxH)
+        val panelHeight = (screen.y * 0.80f).toInt().coerceIn(minH, maxH)
         val params = WindowManager.LayoutParams(
             width,
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            panelHeight,
             TYPE,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -262,6 +270,34 @@ class OverlayService : Service() {
         val swCrosshair = view.findViewById<Switch>(R.id.swCrosshair)
 
         panelParams?.let { attachDrag(header, view, it) }
+
+        fun bindSwitch(id: Int, key: String, onChecked: (() -> Unit)? = null) {
+            view.findViewById<Switch>(id).setOnCheckedChangeListener { _, checked ->
+                if (!updatingUi) {
+                    Engine.toggle(key, checked)
+                    onChecked?.invoke()
+                }
+            }
+        }
+
+        bindSwitch(R.id.swNoRecoil, "noRecoil")
+        bindSwitch(R.id.swUnlimitedAmmo, "unlimitedAmmo")
+        bindSwitch(R.id.swEspBox, "espBox")
+        bindSwitch(R.id.swEspLine, "espLine")
+        bindSwitch(R.id.swEspHealth, "espHealth")
+        bindSwitch(R.id.swTeleport, "teleport")
+        bindSwitch(R.id.swAutoFire, "autoFire") {
+            if (AutoFireService.instance == null) {
+                try {
+                    startActivity(
+                        Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                } catch (_: Throwable) {
+                }
+                Engine.note("AUTO-FIRE\nEnable FF India Panel in Accessibility, then toggle AUTO-FIRE again.")
+            }
+        }
 
         close.setOnClickListener { hidePanel() }
 
@@ -328,6 +364,7 @@ class OverlayService : Service() {
 
     private fun render(state: EngineState) {
         renderCrosshair(state.crosshair)
+        renderAutoFire(state.autoFire)
         bubble?.findViewById<View>(R.id.bubbleDot)?.setBackgroundResource(
             when {
                 state.busy -> R.drawable.bg_dot_warn
@@ -342,6 +379,13 @@ class OverlayService : Service() {
             val swHeadshot = view.findViewById<Switch>(R.id.swHeadshot)
             val swAntiBan = view.findViewById<Switch>(R.id.swAntiBan)
             val swCrosshair = view.findViewById<Switch>(R.id.swCrosshair)
+            val swNoRecoil = view.findViewById<Switch>(R.id.swNoRecoil)
+            val swUnlimitedAmmo = view.findViewById<Switch>(R.id.swUnlimitedAmmo)
+            val swAutoFire = view.findViewById<Switch>(R.id.swAutoFire)
+            val swEspBox = view.findViewById<Switch>(R.id.swEspBox)
+            val swEspLine = view.findViewById<Switch>(R.id.swEspLine)
+            val swEspHealth = view.findViewById<Switch>(R.id.swEspHealth)
+            val swTeleport = view.findViewById<Switch>(R.id.swTeleport)
             val progress = view.findViewById<View>(R.id.panelProgress)
             val statusDot = view.findViewById<View>(R.id.panelStatusDot)
             val statusText = view.findViewById<TextView>(R.id.panelStatusText)
@@ -354,9 +398,23 @@ class OverlayService : Service() {
             swHeadshot.isChecked = state.headshot
             swAntiBan.isChecked = state.antiBan
             swCrosshair.isChecked = state.crosshair
+            swNoRecoil.isChecked = state.noRecoil
+            swUnlimitedAmmo.isChecked = state.unlimitedAmmo
+            swAutoFire.isChecked = state.autoFire
+            swEspBox.isChecked = state.espBox
+            swEspLine.isChecked = state.espLine
+            swEspHealth.isChecked = state.espHealth
+            swTeleport.isChecked = state.teleport
             swHeadshot.isEnabled = !state.busy
             swAntiBan.isEnabled = !state.busy
             swCrosshair.isEnabled = !state.busy
+            swNoRecoil.isEnabled = !state.busy
+            swUnlimitedAmmo.isEnabled = !state.busy
+            swAutoFire.isEnabled = !state.busy
+            swEspBox.isEnabled = !state.busy
+            swEspLine.isEnabled = !state.busy
+            swEspHealth.isEnabled = !state.busy
+            swTeleport.isEnabled = !state.busy
 
             if (state.busy && state.progress >= 0) {
                 progress.visibility = View.VISIBLE
@@ -419,6 +477,73 @@ class OverlayService : Service() {
         } catch (t: Throwable) {
             crosshairView = null
             Log.w("FFPanel", "Crosshair failed", t)
+        }
+    }
+
+    private fun renderAutoFire(on: Boolean) {
+        try {
+            if (on) {
+                if (fireTargetView == null && Settings.canDrawOverlays(this)) {
+                    val size = dp(62)
+                    val screen = screenSize()
+                    val target = TextView(this).apply {
+                        text = "FIRE"
+                        gravity = Gravity.CENTER
+                        setTextColor(0xFF061009.toInt())
+                        textSize = 12f
+                        setTypeface(typeface, android.graphics.Typeface.BOLD)
+                        setBackgroundResource(R.drawable.bg_bubble)
+                    }
+                    val params = WindowManager.LayoutParams(
+                        size,
+                        size,
+                        TYPE,
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                        PixelFormat.TRANSLUCENT
+                    ).apply {
+                        gravity = Gravity.TOP or Gravity.START
+                        x = (screen.x - size - dp(18)).coerceAtLeast(0)
+                        y = (screen.y * 0.62f).toInt()
+                    }
+                    attachDrag(target, target, params)
+                    windowManager.addView(target, params)
+                    fireTargetView = target
+                    fireTargetParams = params
+
+                    scope.launch {
+                        delay(3500)
+                        val v = fireTargetView ?: return@launch
+                        val p = fireTargetParams ?: return@launch
+                        p.flags = p.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        v.alpha = 0.28f
+                        runCatching { windowManager.updateViewLayout(v, p) }
+                        Engine.note("AUTO-FIRE ACTIVE\nTapping placed fire point. Toggle OFF to stop.")
+                    }
+                }
+                if (autoFireJob?.isActive != true) {
+                    autoFireJob = scope.launch {
+                        val half = dp(62) / 2f
+                        while (isActive) {
+                            val svc = AutoFireService.instance
+                            val p = fireTargetParams
+                            if (svc != null && p != null) {
+                                svc.tap(p.x + half, p.y + half)
+                            }
+                            delay(70)
+                        }
+                    }
+                }
+            } else {
+                autoFireJob?.cancel()
+                autoFireJob = null
+                fireTargetView?.let { runCatching { windowManager.removeView(it) } }
+                fireTargetView = null
+                fireTargetParams = null
+            }
+        } catch (t: Throwable) {
+            Log.w("FFPanel", "AutoFire failed", t)
         }
     }
 
@@ -513,6 +638,11 @@ class OverlayService : Service() {
         bubbleParams = null
         crosshairView?.let { runCatching { windowManager.removeView(it) } }
         crosshairView = null
+        autoFireJob?.cancel()
+        autoFireJob = null
+        fireTargetView?.let { runCatching { windowManager.removeView(it) } }
+        fireTargetView = null
+        fireTargetParams = null
     }
 
     private fun screenSize(): Point {

@@ -20,6 +20,13 @@ data class EngineState(
     val headshot: Boolean = false,
     val antiBan: Boolean = false,
     val crosshair: Boolean = false,
+    val noRecoil: Boolean = false,
+    val unlimitedAmmo: Boolean = false,
+    val autoFire: Boolean = false,
+    val espBox: Boolean = false,
+    val espLine: Boolean = false,
+    val espHealth: Boolean = false,
+    val teleport: Boolean = false,
     val rooted: Boolean = false,
     val pid: Int = -1,
     val patches: Int = 0,
@@ -68,6 +75,40 @@ object Engine {
 
     fun note(text: String) {
         _state.update { it.copy(message = text) }
+    }
+
+    fun toggle(key: String, on: Boolean) {
+        _state.update { s ->
+            val updated = when (key) {
+                "noRecoil" -> s.copy(noRecoil = on)
+                "unlimitedAmmo" -> s.copy(unlimitedAmmo = on)
+                "autoFire" -> s.copy(autoFire = on)
+                "espBox" -> s.copy(espBox = on)
+                "espLine" -> s.copy(espLine = on)
+                "espHealth" -> s.copy(espHealth = on)
+                "teleport" -> s.copy(teleport = on)
+                else -> s
+            }
+            val label = when (key) {
+                "noRecoil" -> "NO RECOIL"
+                "unlimitedAmmo" -> "UNLIMITED AMMO"
+                "autoFire" -> "AUTO-FIRE"
+                "espBox" -> "ESP BOX"
+                "espLine" -> "ESP LINE"
+                "espHealth" -> "ENEMY HEALTH"
+                "teleport" -> "TELEPORT TO ENEMY BASE"
+                else -> key.uppercase()
+            }
+            val msg = when {
+                !on -> "$label OFF"
+                key == "autoFire" ->
+                    "AUTO-FIRE ON • Drag FIRE target over the game fire button"
+                !s.rooted ->
+                    "$label ON • ROOT REQUIRED for real memory effect\nRootless: crosshair + auto-fire + guest reset work."
+                else -> "$label ON"
+            }
+            updated.copy(message = msg)
+        }
     }
 
     suspend fun setHeadshot(on: Boolean): Boolean = withContext(Dispatchers.IO) {

@@ -2,15 +2,25 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="oval">
-            <solid android:color="#0A120E" />
-            <stroke android:width="2dp" android:color="#AA39FF78" />
+            <solid android:color="#00000000" />
+            <stroke
+                android:width="5dp"
+                android:color="#2839FF78" />
         </shape>
     </item>
-    <item android:bottom="5dp" android:left="5dp" android:right="5dp" android:top="5dp">
+    <item android:bottom="1dp" android:left="1dp" android:right="1dp" android:top="1dp">
+        <shape android:shape="oval">
+            <solid android:color="#0A120E" />
+            <stroke
+                android:width="2dp"
+                android:color="#CC39FF78" />
+        </shape>
+    </item>
+    <item android:bottom="6dp" android:left="6dp" android:right="6dp" android:top="6dp">
         <shape android:shape="oval">
             <gradient
                 android:angle="315"
-                android:endColor="#124D2A"
+                android:endColor="#0E3D21"
                 android:startColor="#39FF78" />
         </shape>
     </item>

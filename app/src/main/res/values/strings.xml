@@ -5,4 +5,5 @@
     <string name="notification_title">FF India Panel</string>
     <string name="notification_text">Floating memory panel is active</string>
     <string name="overlay_permission">Display over other apps</string>
+    <string name="accessibility_desc">Allows the FF India Panel auto-fire target to rapidly tap the fire button for you.</string>
 </resources>
